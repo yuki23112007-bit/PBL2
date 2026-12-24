@@ -23,6 +23,8 @@ public:
 
     bool themKho(KhoHang* kho);
     KhoHang* timKhoTheoMa(const string& maKho) const;
+    KhoHang* timKhoTheoSanPham(const string& maSP) const;
+    bool kiemTraSucChuaKho(const string& maSP, int tonKhoMoi, string& thongBaoLoi) const;
     bool luuHoacCapNhatKho(const string& maKho, const string& viTri, int sucChua, const string& maSP);
     bool xoaKho(const string& maKho);
     void napKho(const vector<KhoHang>& ds);

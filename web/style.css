@@ -329,6 +329,24 @@ h1, h2, h3, h4, .brand-text h1, .brand-title, .login-title,
   color: var(--floral-white);
 }
 
+.btn-danger {
+  background: #dc2626;
+  color: var(--floral-white);
+  box-shadow: var(--shadow-sm);
+}
+.btn-danger:hover {
+  background: #b91c1c;
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
 .btn-sm {
   padding: 6px 12px;
   font-size: 12px;

@@ -32,6 +32,17 @@ struct PhienDangNhap {
     time_t hetHan;
 };
 
+// Nhat ky cac lo hang thuc pham da bi he thong tu dong tieu huy khi cham nguong han dung
+struct NhatKyTieuHuy {
+    string maSP;
+    string tenSP;
+    string loaiSP;
+    int soLuongTieuHuy;
+    int conLaiNgay;
+    int nguongTieuHuy;
+    time_t thoiGian;
+};
+
 class WebServer {
 private:
     int port;
@@ -52,6 +63,7 @@ private:
     vector<DanhGiaDonHang> danhSachDanhGia;      // danhgia.txt
     map<string, time_t> thoiGianGiaoHang;        // giaohang.txt: ma don -> luc chuyen sang "Dang giao"
     map<string, PhienDangNhap> phienDangNhap;    // token -> phien (chi giu trong bo nho)
+    vector<NhatKyTieuHuy> nhatKyTieuHuy;         // lich su lo hang da tu dong tieu huy trong phien
     DuDoanXuHuong duDoanXuHuong;                 // Tinh nang 19: AI Du doan xu huong (Gaussian Naive Bayes)
 
     // Khoi tao va nap du lieu tu cac file trong data/
@@ -100,6 +112,7 @@ private:
     const DanhGiaDonHang* timDanhGia(const string& maDH) const;
     bool coKhieuNaiDangMo(const string& maDH) const;
     void ghiNhanDoanhThu(const DonHang* dh);
+    bool kiemTraVaTieuHuyHangHetHan();
     void kiemTraDonQuaHan();
     double tongTienDon(const string& maDH) const;
     UocTinhVanChuyen uocTinhVanChuyenDon(const DonHang* dh) const;
@@ -132,7 +145,9 @@ private:
     string apiGetOverdueOrders();
     string apiApproveOrder();
     string apiShipOrder(const string& body);
+    string apiResolveComplaint(const string& body);
     string apiGetWarehouseAlerts();
+    string apiRestockBatch(const string& body);
     string apiGetWarehouses();
     string apiSaveWarehouse(const string& body);
     string apiDeleteWarehouse(const string& body);

@@ -1,5 +1,6 @@
 #include "QuanLySanPham.h"
 
+#include <algorithm>
 #include <iostream>
 
 using namespace std;
@@ -32,12 +33,10 @@ bool QuanLySanPham::themSanPham(SanPham* sp) {
         cayTienToSanPham.chen(maThuong, sp->getTenSP(), sp);
     }
 
-    // Neu la thuc pham tuoi song, dua vao MinHeap de quan ly han dung
-    if (sp->canbaoquanlanh()) {
-        ThucPham* tp = dynamic_cast<ThucPham*>(sp);
-        if (tp != nullptr) {
-            heapTuoiSong.them(tp);
-        }
+    // Neu la thuc pham (ca ThucPhamThuong va ThucPhamTuoiSong) con ton kho, dua vao MinHeap
+    ThucPham* tp = dynamic_cast<ThucPham*>(sp);
+    if (tp != nullptr && tp->getSoLuongTonKho() > 0) {
+        heapTuoiSong.them(tp);
     }
 
     return true;
@@ -49,12 +48,25 @@ bool QuanLySanPham::capNhatSoLuongKho(const string& maSP, int soLuongThayDoi) {
         return false;
     }
 
-    int slMoi = sp->getSoLuongTonKho() + soLuongThayDoi;
+    int slCu = sp->getSoLuongTonKho();
+    int slMoi = slCu + soLuongThayDoi;
     if (slMoi < 0) {
         return false;
     }
 
-    return sp->CapNhatSoLuongTonKho(slMoi);
+    bool ok = sp->CapNhatSoLuongTonKho(slMoi);
+    if (ok) {
+        ThucPham* tp = dynamic_cast<ThucPham*>(sp);
+        if (tp != nullptr) {
+            if (slMoi == 0) {
+                heapTuoiSong.xoaTheoMa(maSP);
+            } else if (slCu == 0 && slMoi > 0) {
+                heapTuoiSong.xoaTheoMa(maSP);
+                heapTuoiSong.them(tp);
+            }
+        }
+    }
+    return ok;
 }
 
 bool QuanLySanPham::xoaSanPham(const string& maSP) {
@@ -70,8 +82,8 @@ bool QuanLySanPham::xoaSanPham(const string& maSP) {
     for (char& c : maThuong) c = (char)tolower((unsigned char)c);
     cayTienToSanPham.xoa(maThuong);
 
-    // Neu la hang tuoi song, xoa khoi MinHeap
-    if (sp->canbaoquanlanh()) {
+    // Neu la thuc pham, xoa khoi MinHeap
+    if (dynamic_cast<ThucPham*>(sp) != nullptr) {
         heapTuoiSong.xoaTheoMa(maSP);
     }
 
@@ -200,6 +212,87 @@ void QuanLySanPham::kiemTraCanhBaoHetHang(int nguong) const {
 
 vector<ThucPham*> QuanLySanPham::kiemTraCanhBaoHetHan(int soNgay) const {
     return heapTuoiSong.kiemTraSapHetHan(soNgay);
+}
+
+vector<pair<SanPham*, int>> QuanLySanPham::tuDongTieuHuyHangHetHan(time_t thoiDiemHienTai) {
+    vector<pair<SanPham*, int>> daTieuHuy;
+    if (heapTuoiSong.isEmpty()) return daTieuHuy;
+
+    if (thoiDiemHienTai == 0) {
+        thoiDiemHienTai = time(nullptr);
+    }
+
+    // Kiem tra nhanh O(1) o dinh MinHeap: neu phan tu gan het han nhat > 5 ngay (nguong tieu huy lon nhat) thi khong co gi can huy
+    ThucPham* dinh = heapTuoiSong.layDinh();
+    if (dinh != nullptr && dinh->soNgayConLai(thoiDiemHienTai) > 5.0) {
+        return daTieuHuy;
+    }
+
+    // Thu thap cac san pham cham nguong tieu huy da hinh (ThucPhamThuong <= 5 ngay, ThucPhamTuoiSong <= 0 ngay)
+    vector<ThucPham*> canHuy;
+    const vector<ThucPham*>& duLieuHeap = heapTuoiSong.getHeapData();
+    for (ThucPham* tp : duLieuHeap) {
+        if (tp != nullptr && tp->canTieuHuy(thoiDiemHienTai)) {
+            canHuy.push_back(tp);
+        }
+    }
+
+    for (ThucPham* tp : canHuy) {
+        int tonCu = tp->getSoLuongTonKho();
+        heapTuoiSong.xoaTheoMa(tp->getMaSP());
+        if (tonCu > 0) {
+            tp->CapNhatSoLuongTonKho(0);
+            daTieuHuy.push_back({tp, tonCu});
+        }
+    }
+
+    return daTieuHuy;
+}
+
+vector<ThucPham*> QuanLySanPham::kiemTraCanhBaoSapHetHanDaHinh(time_t thoiDiemHienTai) const {
+    vector<ThucPham*> ketQua;
+    if (heapTuoiSong.isEmpty()) return ketQua;
+
+    if (thoiDiemHienTai == 0) {
+        thoiDiemHienTai = time(nullptr);
+    }
+
+    // Kiem tra nhanh O(1) o dinh MinHeap: nguong canh bao lon nhat la 15 ngay
+    ThucPham* dinh = heapTuoiSong.layDinh();
+    if (dinh != nullptr && dinh->soNgayConLai(thoiDiemHienTai) > 15.0) {
+        return ketQua;
+    }
+
+    const vector<ThucPham*>& duLieuHeap = heapTuoiSong.getHeapData();
+    for (ThucPham* tp : duLieuHeap) {
+        if (tp != nullptr && tp->getSoLuongTonKho() > 0 && tp->sapHetHanCanDatThem(thoiDiemHienTai)) {
+            ketQua.push_back(tp);
+        }
+    }
+
+    sort(ketQua.begin(), ketQua.end(), [thoiDiemHienTai](ThucPham* a, ThucPham* b) {
+        return a->soNgayConLai(thoiDiemHienTai) < b->soNgayConLai(thoiDiemHienTai);
+    });
+
+    return ketQua;
+}
+
+bool QuanLySanPham::nhapLoHangMoi(const string& maSP, int soLuongNhap) {
+    if (soLuongNhap <= 0) return false;
+    SanPham* sp = bangBamSanPham.timKiem(maSP);
+    if (sp == nullptr) return false;
+
+    ThucPham* tp = dynamic_cast<ThucPham*>(sp);
+    if (tp != nullptr) {
+        // Xoa khoi MinHeap truoc khi doi NgaySX de bao toan thu tu Heap
+        heapTuoiSong.xoaTheoMa(maSP);
+        tp->setNgaySX(time(nullptr));
+        tp->CapNhatSoLuongTonKho(tp->getSoLuongTonKho() + soLuongNhap);
+        heapTuoiSong.them(tp);
+    } else {
+        sp->CapNhatSoLuongTonKho(sp->getSoLuongTonKho() + soLuongNhap);
+    }
+    return true;
 }
 
 void QuanLySanPham::hienThiToanBo() const {

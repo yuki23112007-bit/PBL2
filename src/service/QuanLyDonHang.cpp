@@ -39,7 +39,7 @@ bool QuanLyDonHang::datHang(const string& maND, QuanLySanPham& qlSP,
     }
 
     SanPham* sp = qlSP.timSanPhamTheoMa(maSP);
-    if (sp == nullptr) {
+    if (sp == nullptr || sp->canTieuHuy()) {
         return false;
     }
 
@@ -89,7 +89,7 @@ bool QuanLyDonHang::duyetDonHangTiepTheo(QuanLySanPham& qlSP, string& thongBao) 
         if (ct.getMaDonHang() == dh->getMaDonHang()) {
             cacCTDH.push_back(&ct);
             SanPham* sp = qlSP.timSanPhamTheoMa(ct.getMaSanPham());
-            if (sp == nullptr || sp->getSoLuongTonKho() < ct.getSoLuong()) {
+            if (sp == nullptr || sp->getSoLuongTonKho() < ct.getSoLuong() || sp->canTieuHuy()) {
                 duTonKho = false;
             }
         }
@@ -128,7 +128,7 @@ vector<DonHang*> QuanLyDonHang::tuDongDuyetDonQuaHan5Phut(QuanLySanPham& qlSP, t
             if (ct.getMaDonHang() == dh->getMaDonHang()) {
                 cacCTDH.push_back(&ct);
                 SanPham* sp = qlSP.timSanPhamTheoMa(ct.getMaSanPham());
-                if (sp == nullptr || sp->getSoLuongTonKho() < ct.getSoLuong()) {
+                if (sp == nullptr || sp->getSoLuongTonKho() < ct.getSoLuong() || sp->canTieuHuy()) {
                     duTonKho = false;
                 }
             }
@@ -252,7 +252,7 @@ bool QuanLyDonHang::phucHoiDonPending(const string& maDH, QuanLySanPham& qlSP) {
     for (const ChiTietDonHang& ct : danhSachCTDH) {
         if (ct.getMaDonHang() == maDH) {
             SanPham* sp = qlSP.timSanPhamTheoMa(ct.getMaSanPham());
-            if (sp == nullptr || sp->getSoLuongTonKho() < ct.getSoLuong()) {
+            if (sp == nullptr || sp->getSoLuongTonKho() < ct.getSoLuong() || sp->canTieuHuy()) {
                 duHang = false;
                 break;
             }

@@ -1,4 +1,4 @@
-# Prerequisites
+# Prerequisites & Dependency files
 *.d
 
 # Compiled Object files
@@ -11,23 +11,16 @@
 *.gch
 *.pch
 
-# Linker files
+# Linker & Debugger Files
 *.ilk
-
-# Debugger Files
 *.pdb
+*.dwo
 
-# Compiled Dynamic libraries
+# Compiled Dynamic & Static libraries
 *.so
 *.dylib
 *.dll
 *.so.*
-
-# Fortran module files
-*.mod
-*.smod
-
-# Compiled Static libraries
 *.lai
 *.la
 *.a
@@ -38,12 +31,10 @@
 *.out
 *.app
 
-# Build directories
+# Build directories & CMake
 build/
 Build/
 build-*/
-
-# CMake generated files
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
@@ -51,18 +42,46 @@ Makefile
 install_manifest.txt
 compile_commands.json
 
-# Temporary files
+# Temporary & Log files
 *.tmp
 *.log
 *.bak
 *.swp
+*.swo
 
-# vcpkg
+# Office Documents & Archive files in repository
+*.docx
+*.doc
+*.pdf
+*.pptx
+*.ppt
+*.xlsx
+*.xls
+*.zip
+*.rar
+*.7z
+*.tar.gz
+bao_cao_hinh/
+
+# IDE & Editor folders
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosv
+*.sln.docstates
+
+# OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Root-level loose font files (keep web/ font intact)
+/*.ttf
+/*.otf
+
+# vcpkg & Caches
 vcpkg_installed/
-
-# debug information files
-*.dwo
-
-# test output & cache
 Testing/
 .cache/

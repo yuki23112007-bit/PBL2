@@ -14,6 +14,7 @@
 #include <random>
 #include <set>
 #include <cstdio>
+#include <cmath>
 
 #include "../models/ThucPhamThuong.h"
 #include "../models/ThucPhamTuoiSong.h"
@@ -330,6 +331,11 @@ void WebServer::napDuLieuHeThong() {
     duDoanXuHuong.ganDependencies(&qlDonHang, &qlTaiKhoan.getDanhSachTaiKhoan(), &qlSanPham);
     duDoanXuHuong.dongBoDanhGia(danhSachDanhGia);
     duDoanXuHuong.huanLuyen();
+
+    // Quet MinHeap ngay khi khoi dong: tu dong tieu huy cac lo thuc pham da cham nguong han dung
+    if (kiemTraVaTieuHuyHangHetHan()) {
+        luuDuLieuHeThong();
+    }
     cout << "[WebServer] Nap du lieu hoan tat!" << endl;
 }
 
@@ -744,6 +750,7 @@ void WebServer::routeRequest(const string& method, const string& path, const str
         if (path == "/api/admin/orders/approve" && laPost) { responseBody = apiApproveOrder(); return; }
         if (path == "/api/admin/orders/ship" && laPost) { responseBody = apiShipOrder(body); return; }
         if (path == "/api/admin/orders/cancel" && laPost) { responseBody = apiCancelOrder(body, phien); return; }
+        if (path == "/api/admin/orders/resolve-complaint" && laPost) { responseBody = apiResolveComplaint(body); return; }
         if (path == "/api/admin/reviews" && laGet) { responseBody = apiGetReviews(); return; }
         if (path == "/api/admin/warehouse/alerts" && laGet) { responseBody = apiGetWarehouseAlerts(); return; }
         if (path == "/api/admin/warehouses" && laGet) { responseBody = apiGetWarehouses(); return; }
@@ -758,6 +765,7 @@ void WebServer::routeRequest(const string& method, const string& path, const str
         if (path == "/api/admin/products/update" && laPost) { responseBody = apiUpdateProduct(body); return; }
         if (path == "/api/admin/products/delete" && laPost) { responseBody = apiDeleteProduct(body); return; }
         if (path == "/api/admin/products/stock" && laPost) { responseBody = apiUpdateStock(body); return; }
+        if (path == "/api/admin/products/restock-batch" && laPost) { responseBody = apiRestockBatch(body); return; }
         if (path == "/api/admin/users" && laGet) { responseBody = apiGetUsers(); return; }
         if (path == "/api/admin/users/save" && laPost) { responseBody = apiSaveUser(body, phien); return; }
         if (path == "/api/admin/users/delete" && laPost) { responseBody = apiDeleteUser(body, phien); return; }
@@ -835,11 +843,55 @@ void WebServer::ghiNhanDoanhThu(const DonHang* dh) {
     qlDoanhThu.ghiNhanDonHang(ngay, tong);
 }
 
-// 1) Don "Cho duyet" qua 5 phut: neu du ton kho -> tu dong duyet va chuyen "Dang giao" (thieu kho -> Pending List, khong bao loi)
-// 2) Don "Dang giao" qua 3 ngay so voi thoi gian giao du kien ma khach khong phan hoi (va khong khieu nai) -> tu dong "Da hoan thanh"
+bool WebServer::kiemTraVaTieuHuyHangHetHan() {
+    time_t now = time(nullptr);
+    vector<pair<SanPham*, int>> daTieuHuy = qlSanPham.tuDongTieuHuyHangHetHan(now);
+    if (daTieuHuy.empty()) return false;
+
+    for (const auto& item : daTieuHuy) {
+        SanPham* sp = item.first;
+        int slHuy = item.second;
+        if (!sp) continue;
+
+        ThucPham* tp = dynamic_cast<ThucPham*>(sp);
+        int conLai = tp ? static_cast<int>(floor(tp->soNgayConLai(now))) : 0;
+
+        NhatKyTieuHuy nk;
+        nk.maSP = sp->getMaSP();
+        nk.tenSP = sp->getTenSP();
+        nk.loaiSP = sp->getLoaiSP();
+        nk.soLuongTieuHuy = slHuy;
+        nk.conLaiNgay = conLai;
+        nk.nguongTieuHuy = sp->nguongTieuHuyNgay();
+        nk.thoiGian = now;
+
+        // Cap nhat neu da co trong nhat ky phien, nguoc lai them moi
+        bool capNhat = false;
+        for (auto& cu : nhatKyTieuHuy) {
+            if (cu.maSP == nk.maSP) {
+                cu.soLuongTieuHuy += nk.soLuongTieuHuy;
+                cu.conLaiNgay = nk.conLaiNgay;
+                cu.thoiGian = nk.thoiGian;
+                capNhat = true;
+                break;
+            }
+        }
+        if (!capNhat) {
+            nhatKyTieuHuy.push_back(nk);
+        }
+
+        cout << "[AUTO-DISPOSE] Da tu dong tieu huy " << slHuy << " SP [" << nk.maSP << "] "
+             << nk.tenSP << " (con " << conLai << " ngay <= nguong " << nk.nguongTieuHuy << " ngay)." << endl;
+    }
+    return true;
+}
+
+// 1) Quet MinHeap tu dong tieu huy cac lo thuc pham cham nguong han dung
+// 2) Don "Cho duyet" qua 5 phut: neu du ton kho -> tu dong duyet va chuyen "Dang giao" (thieu kho -> Pending List, khong bao loi)
+// 3) Don "Dang giao" qua 3 ngay so voi thoi gian giao du kien ma khach khong phan hoi (va khong khieu nai) -> tu dong "Da hoan thanh"
 void WebServer::kiemTraDonQuaHan() {
     time_t now = time(nullptr);
-    bool coThayDoi = false;
+    bool coThayDoi = kiemTraVaTieuHuyHangHetHan();
 
     vector<DonHang*> tuDongDuyet = qlDonHang.tuDongDuyetDonQuaHan5Phut(qlSanPham, now, coThayDoi);
     for (DonHang* dh : tuDongDuyet) {
@@ -881,15 +933,20 @@ string WebServer::sanPhamJson(SanPham* sp) const {
          << "\"donGia\":" << fixed << setprecision(0) << sp->getDonGia() << ","
          << "\"soLuongTonKho\":" << sp->getSoLuongTonKho() << ","
          << "\"loaiSP\":\"" << escapeJson(sp->getLoaiSP()) << "\","
-         << "\"maNCC\":\"" << escapeJson(sp->getMaNCC()) << "\"";
+         << "\"maNCC\":\"" << escapeJson(sp->getMaNCC()) << "\","
+         << "\"canTieuHuy\":" << (sp->canTieuHuy() ? "true" : "false") << ","
+         << "\"sapHetHan\":" << (sp->sapHetHanCanDatThem() ? "true" : "false") << ","
+         << "\"daHetHan\":" << (sp->daHetHan() ? "true" : "false") << ","
+         << "\"nguongCanhBao\":" << sp->nguongCanhBaoNgay() << ","
+         << "\"nguongTieuHuy\":" << sp->nguongTieuHuyNgay();
 
     if (ThucPhamThuong* tp = dynamic_cast<ThucPhamThuong*>(sp)) {
         json << ",\"hanSuDung\":" << tp->getHanDung()
-             << ",\"conLaiNgay\":" << (int)tp->soNgayConLai()
+             << ",\"conLaiNgay\":" << static_cast<int>(floor(tp->soNgayConLai()))
              << ",\"quyCachDongGoi\":\"" << escapeJson(tp->getQuyCachDongGoi()) << "\"";
     } else if (ThucPhamTuoiSong* ts = dynamic_cast<ThucPhamTuoiSong*>(sp)) {
         json << ",\"hanSuDung\":" << ts->getHanDung()
-             << ",\"conLaiNgay\":" << (int)ts->soNgayConLai()
+             << ",\"conLaiNgay\":" << static_cast<int>(floor(ts->soNgayConLai()))
              << ",\"nhietDoBaoQuan\":" << fixed << setprecision(1) << ts->getNhietDoBaoQuan() << setprecision(0);
     } else if (CongNghe* cn = dynamic_cast<CongNghe*>(sp)) {
         json << ",\"thoiGianBaoHanh\":" << cn->getThoiGianBaoHanh()
@@ -1320,6 +1377,9 @@ string WebServer::apiCreateOrder(const string& body, const PhienDangNhap& phien)
 
     SanPham* sp = qlSanPham.timSanPhamTheoMa(productId);
     if (!sp) return loiJson("Sản phẩm không tồn tại.");
+    if (sp->canTieuHuy() || sp->daHetHan()) {
+        return loiJson("Sản phẩm \"" + sp->getTenSP() + "\" đã đến ngưỡng tiêu hủy / hết hạn sử dụng nên tạm ngừng bán.");
+    }
 
     string ten = lamSachTruongFile(data["customerName"]);
     string diaChi = lamSachTruongFile(data["address"]);
@@ -1639,6 +1699,96 @@ string WebServer::apiShipOrder(const string& body) {
     return res.str();
 }
 
+string WebServer::apiResolveComplaint(const string& body) {
+    auto data = parseSimpleJson(body);
+    string maDH = data["orderId"];
+    string action = data["action"];
+    string ghiChu = lamSachTruongFile(data["note"]);
+
+    DonHang* dh = qlDonHang.timDonHangTheoMa(maDH);
+    if (!dh) return loiJson("Không tìm thấy đơn hàng: " + maDH);
+
+    if (maTrangThai(dh->getTrangThaiDonHang()) != "DANG_GIAO") {
+        return loiJson("Chỉ xử lý khiếu nại cho đơn hàng đang ở trạng thái Đang giao.");
+    }
+
+    DanhGiaDonHang* dgPtr = nullptr;
+    for (DanhGiaDonHang& dg : danhSachDanhGia) {
+        if (dg.getMaDonHang() == maDH && dg.isKhieuNai()) {
+            dgPtr = &dg;
+            break;
+        }
+    }
+    if (!dgPtr) {
+        return loiJson("Đơn hàng " + maDH + " hiện không có khiếu nại đang mở.");
+    }
+
+    time_t now = time(nullptr);
+    string noiDungCu = dgPtr->getNoiDung();
+
+    if (action == "reship") {
+        // Phuong an 1: Giao lai don hang -> dong co khieu nai, gia han moc giao hang 3 ngay moi
+        dgPtr->setLaKhieuNai(false);
+        string hauTo = " [Admin đã xử lý: Giao lại đơn" + (ghiChu.empty() ? "" : " - " + ghiChu) + "]";
+        string noiDungMoi = noiDungCu + hauTo;
+        if (noiDungMoi.size() > 500) noiDungMoi.resize(500);
+        dgPtr->setNoiDung(noiDungMoi);
+        dgPtr->setThoiGianDanhGia(now);
+
+        thoiGianGiaoHang[maDH] = now;
+        luuDuLieuHeThong();
+        return "{\"success\":true,\"message\":\"Đã xử lý khiếu nại đơn " + maDH + ": Chuyển giao lại và gia hạn thời gian xác nhận 3 ngày mới.\"}";
+    }
+
+    if (action == "refund_cancel") {
+        // Phuong an 2: Huy don & Hoan tien -> chuyen DA_HUY, khong tinh doanh thu, hoan kho thong minh theo Da hinh OOP
+        dh->setTrangThaiDonHang(chuoiNoiBo("DA_HUY"));
+        thoiGianGiaoHang.erase(maDH);
+
+        dgPtr->setLaKhieuNai(false);
+        string hauTo = " [Admin đã xử lý: Hủy đơn & Hoàn tiền" + (ghiChu.empty() ? "" : " - " + ghiChu) + "]";
+        string noiDungMoi = noiDungCu + hauTo;
+        if (noiDungMoi.size() > 500) noiDungMoi.resize(500);
+        dgPtr->setNoiDung(noiDungMoi);
+        dgPtr->setThoiGianDanhGia(now);
+
+        int soMonHoanKho = 0;
+        int soMonKhongHoan = 0;
+        for (const ChiTietDonHang& ct : qlDonHang.getDanhSachCTDH()) {
+            if (ct.getMaDonHang() != maDH) continue;
+            SanPham* sp = qlSanPham.timSanPhamTheoMa(ct.getMaSanPham());
+            if (!sp) continue;
+
+            // Da hinh OOP: hang con han su dung (!canTieuHuy) se duoc hoan lai kho va tiep tuc theo doi qua MinHeap;
+            // chi khong hoan kho neu san pham da cham nguong tieu huy / het han
+            if (!sp->canTieuHuy(now)) {
+                qlSanPham.capNhatSoLuongKho(sp->getMaSP(), ct.getSoLuong());
+                soMonHoanKho++;
+            } else {
+                soMonKhongHoan++;
+            }
+        }
+
+        if (soMonHoanKho > 0) {
+            thuHoiDonPending();
+        }
+        luuDuLieuHeThong();
+
+        ostringstream msg;
+        msg << "Đã hủy đơn " << maDH << " & xác nhận hoàn tiền cho khách (không ghi nhận doanh thu). ";
+        if (soMonHoanKho > 0 && soMonKhongHoan > 0) {
+            msg << "Đã hoàn kho " << soMonHoanKho << " mặt hàng còn hạn sử dụng, không hoàn kho " << soMonKhongHoan << " mặt hàng đã chạm ngưỡng tiêu hủy/hết hạn.";
+        } else if (soMonHoanKho > 0) {
+            msg << "Đã hoàn lại tồn kho cho " << soMonHoanKho << " mặt hàng (vẫn tiếp tục theo dõi hạn dùng qua MinHeap) và kiểm tra khôi phục đơn treo.";
+        } else if (soMonKhongHoan > 0) {
+            msg << "Không hoàn kho do sản phẩm đã chạm ngưỡng tiêu hủy / hết hạn sử dụng.";
+        }
+        return "{\"success\":true,\"message\":\"" + escapeJson(msg.str()) + "\"}";
+    }
+
+    return loiJson("Hành động xử lý không hợp lệ (chỉ hỗ trợ 'reship' hoặc 'refund_cancel').");
+}
+
 string WebServer::apiGetReviews() {
     ostringstream json;
     json << "[";
@@ -1648,11 +1798,14 @@ string WebServer::apiGetReviews() {
         dau = false;
         DonHang* dh = qlDonHang.timDonHangTheoMa(dg.getMaDonHang());
         string tenKH = dh ? dh->getTenKhachHang() : dg.getMaNguoiDung();
+        string maTT = dh ? maTrangThai(dh->getTrangThaiDonHang()) : "KHAC";
         json << "{"
              << "\"maDanhGia\":\"" << escapeJson(dg.getMaDanhGia()) << "\","
              << "\"maDonHang\":\"" << escapeJson(dg.getMaDonHang()) << "\","
              << "\"maNguoiDung\":\"" << escapeJson(dg.getMaNguoiDung()) << "\","
              << "\"tenKhachHang\":\"" << escapeJson(tenKH) << "\","
+             << "\"trangThaiMa\":\"" << maTT << "\","
+             << "\"trangThai\":\"" << escapeJson(nhanTrangThai(maTT)) << "\","
              << "\"soSao\":" << dg.getSoSao() << ","
              << "\"noiDung\":\"" << escapeJson(dg.getNoiDung()) << "\","
              << "\"laKhieuNai\":" << (dg.isKhieuNai() ? "true" : "false") << ","
@@ -1667,24 +1820,70 @@ string WebServer::apiGetReviews() {
 // API: quan tri - kho & nha cung cap
 // -------------------------------------------------------------
 string WebServer::apiGetWarehouseAlerts() {
-    vector<ThucPham*> hetHan = qlSanPham.kiemTraCanhBaoHetHan(5);
+    time_t now = time(nullptr);
+    // 1) Canh bao sap het han (da hinh: ThucPhamThuong <= 15 ngay & > 5 ngay, ThucPhamTuoiSong <= 3 ngay & > 0 ngay)
+    vector<ThucPham*> sapHetHan = qlSanPham.kiemTraCanhBaoSapHetHanDaHinh(now);
+
+    // 2) Lo hang da tu dong tieu huy / cham nguong het han (tonKho = 0, can nhap lo moi)
     vector<SanPham*> ds = qlSanPham.layDanhSachSanPham(0);
     vector<SanPham*> tonKhoThap;
+    vector<ThucPham*> daTieuHuyList;
+
     for (SanPham* sp : ds) {
-        if (sp && sp->getSoLuongTonKho() <= 10) {
+        if (!sp) continue;
+        ThucPham* tp = dynamic_cast<ThucPham*>(sp);
+        if (tp && tp->canTieuHuy(now)) {
+            daTieuHuyList.push_back(tp);
+            continue;
+        }
+        if (sp->getSoLuongTonKho() <= 10) {
             tonKhoThap.push_back(sp);
         }
     }
 
+    sort(daTieuHuyList.begin(), daTieuHuyList.end(), [now](ThucPham* a, ThucPham* b) {
+        return a->soNgayConLai(now) < b->soNgayConLai(now);
+    });
+
     ostringstream json;
     json << "{\"expiryAlerts\":[";
-    for (size_t i = 0; i < hetHan.size(); ++i) {
+    for (size_t i = 0; i < sapHetHan.size(); ++i) {
         if (i > 0) json << ",";
+        int conLai = max(1, static_cast<int>(ceil(sapHetHan[i]->soNgayConLai(now))));
         json << "{"
-             << "\"maSP\":\"" << escapeJson(hetHan[i]->getMaSP()) << "\","
-             << "\"tenSP\":\"" << escapeJson(hetHan[i]->getTenSP()) << "\","
-             << "\"tonKho\":" << hetHan[i]->getSoLuongTonKho() << ","
-             << "\"conLaiNgay\":" << (int)hetHan[i]->soNgayConLai()
+             << "\"maSP\":\"" << escapeJson(sapHetHan[i]->getMaSP()) << "\","
+             << "\"tenSP\":\"" << escapeJson(sapHetHan[i]->getTenSP()) << "\","
+             << "\"loaiSP\":\"" << escapeJson(sapHetHan[i]->getLoaiSP()) << "\","
+             << "\"tonKho\":" << sapHetHan[i]->getSoLuongTonKho() << ","
+             << "\"conLaiNgay\":" << conLai << ","
+             << "\"nguongCanhBao\":" << sapHetHan[i]->nguongCanhBaoNgay() << ","
+             << "\"nguongTieuHuy\":" << sapHetHan[i]->nguongTieuHuyNgay()
+             << "}";
+    }
+    json << "],\"disposedAlerts\":[";
+    for (size_t i = 0; i < daTieuHuyList.size(); ++i) {
+        if (i > 0) json << ",";
+        ThucPham* tp = daTieuHuyList[i];
+        int conLai = static_cast<int>(floor(tp->soNgayConLai(now)));
+        int slDaHuy = 0;
+        string thoiGianHuy = "";
+        for (const auto& nk : nhatKyTieuHuy) {
+            if (nk.maSP == tp->getMaSP()) {
+                slDaHuy = nk.soLuongTieuHuy;
+                thoiGianHuy = ngayGioHienThi(nk.thoiGian);
+                break;
+            }
+        }
+        json << "{"
+             << "\"maSP\":\"" << escapeJson(tp->getMaSP()) << "\","
+             << "\"tenSP\":\"" << escapeJson(tp->getTenSP()) << "\","
+             << "\"loaiSP\":\"" << escapeJson(tp->getLoaiSP()) << "\","
+             << "\"tonKho\":" << tp->getSoLuongTonKho() << ","
+             << "\"soLuongDaTieuHuy\":" << slDaHuy << ","
+             << "\"conLaiNgay\":" << conLai << ","
+             << "\"nguongTieuHuy\":" << tp->nguongTieuHuyNgay() << ","
+             << "\"hanDungSoNgay\":" << tp->getHanDungSoNgay() << ","
+             << "\"thoiGianTieuHuy\":\"" << escapeJson(thoiGianHuy) << "\""
              << "}";
     }
     json << "],\"stockAlerts\":[";
@@ -1698,6 +1897,45 @@ string WebServer::apiGetWarehouseAlerts() {
     }
     json << "],\"pendingCount\":" << qlDonHang.getHangDoi().getPendingCount() << "}";
     return json.str();
+}
+
+string WebServer::apiRestockBatch(const string& body) {
+    auto data = parseSimpleJson(body);
+    string maSP = data["maSP"];
+    int soLuong = 0;
+    try { soLuong = stoi(data["soLuong"]); } catch (...) {}
+    if (maSP.empty()) return loiJson("Thiếu mã sản phẩm cần nhập lô mới.");
+    if (soLuong < 1 || soLuong > 10000) return loiJson("Số lượng nhập lô mới phải từ 1 đến 10000.");
+
+    SanPham* sp = qlSanPham.timSanPhamTheoMa(maSP);
+    if (!sp) return loiJson("Không tìm thấy sản phẩm " + maSP + ".");
+
+    string loiSucChua;
+    if (!qlKhoNCC.kiemTraSucChuaKho(maSP, sp->getSoLuongTonKho() + soLuong, loiSucChua)) {
+        return loiJson(loiSucChua);
+    }
+
+    if (!qlSanPham.nhapLoHangMoi(maSP, soLuong)) {
+        return loiJson("Không thể nhập lô hàng mới cho sản phẩm " + maSP + ".");
+    }
+
+    // Xoa khoi nhat ky tieu huy phien vi da thay the bang lo moi
+    nhatKyTieuHuy.erase(
+        remove_if(nhatKyTieuHuy.begin(), nhatKyTieuHuy.end(),
+                  [&maSP](const NhatKyTieuHuy& nk) { return nk.maSP == maSP; }),
+        nhatKyTieuHuy.end()
+    );
+
+    thuHoiDonPending();
+    luuDuLieuHeThong();
+
+    ostringstream msg;
+    msg << "Đã nhập lô hàng mới cho [" << maSP << "] " << sp->getTenSP()
+        << " (+" << soLuong << ", tồn hiện tại: " << sp->getSoLuongTonKho() << ").";
+    if (ThucPham* tp = dynamic_cast<ThucPham*>(sp)) {
+        msg << " Ngày sản xuất đã cập nhật về hôm nay (hạn dùng mới: " << tp->getHanDungSoNgay() << " ngày).";
+    }
+    return "{\"success\":true,\"message\":\"" + escapeJson(msg.str()) + "\"}";
 }
 
 string WebServer::apiGetWarehouses() {
@@ -1731,6 +1969,14 @@ string WebServer::apiSaveWarehouse(const string& body) {
 
     if (maKho.empty() || viTri.empty()) return loiJson("Mã kho và vị trí không được để trống!");
     if (sucChua <= 0) return loiJson("Sức chứa phải lớn hơn 0!");
+
+    if (!maSP.empty()) {
+        SanPham* sp = qlSanPham.timSanPhamTheoMa(maSP);
+        if (sp && sp->getSoLuongTonKho() > sucChua) {
+            return loiJson("Sức chứa (" + to_string(sucChua) + ") không thể nhỏ hơn tồn kho hiện tại của " +
+                           maSP + " (" + to_string(sp->getSoLuongTonKho()) + ")!");
+        }
+    }
 
     qlKhoNCC.luuHoacCapNhatKho(maKho, viTri, sucChua, maSP);
     luuDuLieuHeThong();
@@ -1947,7 +2193,16 @@ string WebServer::apiUpdateProduct(const string& body) {
         try { double g = stod(data["donGia"]); if (g > 0) sp->setDonGia(g); } catch (...) {}
     }
     if (data.count("soLuongTonKho")) {
-        try { int t = stoi(data["soLuongTonKho"]); if (t >= 0) sp->setSoLuongTonKho(t); } catch (...) {}
+        try {
+            int t = stoi(data["soLuongTonKho"]);
+            if (t >= 0) {
+                string loiSucChua;
+                if (!qlKhoNCC.kiemTraSucChuaKho(ma, t, loiSucChua)) {
+                    return loiJson(loiSucChua);
+                }
+                sp->setSoLuongTonKho(t);
+            }
+        } catch (...) {}
     }
     if (data.count("maNCC")) sp->setMaNCC(lamSachTruongFile(data["maNCC"]));
 
@@ -1998,10 +2253,39 @@ string WebServer::apiUpdateStock(const string& body) {
     int delta = 0;
     try { delta = stoi(data["delta"]); } catch (...) {}
 
-    bool ok = qlSanPham.capNhatSoLuongKho(maSP, delta);
+    SanPham* sp = qlSanPham.timSanPhamTheoMa(maSP);
+    if (!sp) return loiJson("Không tìm thấy sản phẩm hoặc số lượng tồn không hợp lệ!");
+
+    if (delta > 0) {
+        string loiSucChua;
+        if (!qlKhoNCC.kiemTraSucChuaKho(maSP, sp->getSoLuongTonKho() + delta, loiSucChua)) {
+            return loiJson(loiSucChua);
+        }
+    }
+
+    bool ok = false;
+    bool daNhapLoMoi = false;
+    if (delta > 0 && dynamic_cast<ThucPham*>(sp) != nullptr &&
+        (sp->canTieuHuy() || sp->getSoLuongTonKho() == 0)) {
+        ok = qlSanPham.nhapLoHangMoi(maSP, delta);
+        daNhapLoMoi = ok;
+        if (ok) {
+            nhatKyTieuHuy.erase(
+                remove_if(nhatKyTieuHuy.begin(), nhatKyTieuHuy.end(),
+                          [&maSP](const NhatKyTieuHuy& nk) { return nk.maSP == maSP; }),
+                nhatKyTieuHuy.end()
+            );
+        }
+    } else {
+        ok = qlSanPham.capNhatSoLuongKho(maSP, delta);
+    }
+
     if (ok) {
         thuHoiDonPending();
         luuDuLieuHeThong();
+        if (daNhapLoMoi) {
+            return "{\"success\":true,\"message\":\"Đã nhập lô hàng mới (làm mới ngày sản xuất) và cập nhật tồn kho thành công!\"}";
+        }
         return "{\"success\":true,\"message\":\"Cập nhật tồn kho thành công!\"}";
     } else {
         return loiJson("Không tìm thấy sản phẩm hoặc số lượng tồn không hợp lệ!");
@@ -2040,6 +2324,7 @@ string WebServer::apiGetUsers() {
 }
 
 string WebServer::apiSaveUser(const string& body, const PhienDangNhap& phien) {
+    (void)phien;
     auto data = parseSimpleJson(body);
     string id = data["id"];
     string username = lamSachTruongFile(data["username"]);

@@ -62,6 +62,14 @@ class SanPham {
         virtual bool canbaoquanlanh() const;
         virtual string xuatchuoifile() const = 0;
 
+        // Da hinh kiem soat han su dung & nguong canh bao / tu dong tieu huy
+        // Mac dinh CongNghe, DoGiaDung khong co han dung
+        virtual bool daHetHan(time_t thoiDiemHienTai = 0) const { (void)thoiDiemHienTai; return false; }
+        virtual int nguongCanhBaoNgay() const { return 0; }
+        virtual int nguongTieuHuyNgay() const { return -1; }
+        virtual bool canTieuHuy(time_t thoiDiemHienTai = 0) const { (void)thoiDiemHienTai; return false; }
+        virtual bool sapHetHanCanDatThem(time_t thoiDiemHienTai = 0) const { (void)thoiDiemHienTai; return false; }
+
         // Bi danh phu hop voi tai lieu
         const string& getMaSanPham() const { return getMaSP(); }
         const string& getTenSanPham() const { return getTenSP(); }

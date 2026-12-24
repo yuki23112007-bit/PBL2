@@ -755,14 +755,22 @@ class MeoLogiApp {
 
     container.innerHTML = this.products.map(p => {
       const theme = this.getProductTheme(p);
+      const biTieuHuy = !!(p.canTieuHuy || p.daHetHan);
+      const hetHang = biTieuHuy || p.soLuongTonKho <= 0;
+      const tagText = biTieuHuy
+        ? 'Hết hạn / Ngừng bán'
+        : (p.soLuongTonKho <= 0 ? 'Hết hàng' : `Tồn: ${p.soLuongTonKho}`);
+      const tagStyle = biTieuHuy
+        ? 'background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5;'
+        : (p.sapHetHan ? 'background: #fef3c7; color: #b45309; border: 1px solid #fcd34d;' : '');
       return `
-      <div class="product-card glass-panel">
+      <div class="product-card glass-panel" ${biTieuHuy ? 'style="opacity: 0.78;"' : ''}>
         <div class="product-placeholder" onclick="App.openProductDetail('${p.maSP}')" style="background: ${theme.bg}; border-color: ${theme.border}; cursor: pointer;" title="Xem chi tiết ${p.tenSP}">
           <div class="product-cat-avatar" style="background: ${theme.circleBg};">
             <img src="${theme.icon}" alt="${p.tenSP}" class="cat-product-img" />
             <span class="product-badge-emoji">${theme.badge}</span>
           </div>
-          <span class="stock-tag">Tồn: ${p.soLuongTonKho}</span>
+          <span class="stock-tag" style="${tagStyle}">${tagText}</span>
         </div>
         <span class="product-cat-name">${p.danhMuc}</span>
         <h3 class="product-title" onclick="App.openProductDetail('${p.maSP}')" style="cursor: pointer;">${p.tenSP}</h3>
@@ -770,7 +778,7 @@ class MeoLogiApp {
           <span class="product-price">${this.formatCurrency(p.donGia)}</span>
           <div style="display: flex; gap: 6px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="App.openProductDetail('${p.maSP}')" title="Xem chi tiết đa hình">Chi tiết</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.addToCart('${p.maSP}')" ${p.soLuongTonKho <= 0 ? 'disabled' : ''}>+ Giỏ</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.addToCart('${p.maSP}')" ${hetHang ? 'disabled' : ''}>${biTieuHuy ? 'Ngừng bán' : '+ Giỏ'}</button>
           </div>
         </div>
       </div>
@@ -784,6 +792,14 @@ class MeoLogiApp {
   addToCart(productId) {
     const sp = this.allProducts.find(p => p.maSP === productId);
     if (!sp) return;
+    if (sp.canTieuHuy || sp.daHetHan) {
+      this.showToast(`Sản phẩm ${sp.tenSP} đã chạm ngưỡng tiêu hủy / hết hạn nên tạm ngừng bán!`, true);
+      return;
+    }
+    if (sp.soLuongTonKho <= 0) {
+      this.showToast(`Sản phẩm ${sp.tenSP} hiện đã hết hàng!`, true);
+      return;
+    }
     const item = this.cart.find(c => c.productId === productId);
     if (item) {
       if (item.quantity + 1 > sp.soLuongTonKho) {
@@ -1351,7 +1367,11 @@ class MeoLogiApp {
       else if (o.trangThaiMa === 'DA_HUY') statusTag = `<span class="tag-status tag-cancelled">${o.trangThai}</span>`;
 
       const overdueBadge = o.quaHan3Ngay ? `<span class="tag-status tag-overdue">⚠️ Quá hạn 3 ngày</span>` : '';
-      const complainBadge = o.coKhieuNai ? `<span class="tag-status tag-cancelled">Có khiếu nại</span>` : '';
+      const complainBadge = o.coKhieuNai
+        ? (o.trangThaiMa === 'DANG_GIAO'
+            ? `<span class="tag-status tag-cancelled">Có khiếu nại</span>`
+            : `<span class="tag-status" style="background: var(--floral-white-dark); color: var(--space-indigo-light); border: 1px solid var(--jasmine);">Đã có phản ánh</span>`)
+        : '';
 
       let shipBtn = '';
       if (o.trangThaiMa === 'DA_DUYET') {
@@ -1360,6 +1380,13 @@ class MeoLogiApp {
       let cancelBtn = '';
       if (o.trangThaiMa === 'CHO_DUYET' || o.trangThaiMa === 'DANG_CHO_HANG') {
         cancelBtn = `<button type="button" class="btn btn-danger btn-sm" onclick="App.adminCancelOrder('${o.maDonHang}')">Hủy</button>`;
+      }
+      let complaintBtns = '';
+      if (o.coKhieuNai && o.trangThaiMa === 'DANG_GIAO') {
+        complaintBtns = `
+          <button type="button" class="btn btn-primary btn-sm" onclick="App.resolveComplaint('${o.maDonHang}', 'reship')" title="Giao lại đơn & gia hạn 3 ngày">Giao lại</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="App.resolveComplaint('${o.maDonHang}', 'refund_cancel')" title="Hủy đơn, hoàn tiền & hoàn kho thông minh">Hủy & Hoàn tiền</button>
+        `;
       }
 
       return `
@@ -1372,15 +1399,52 @@ class MeoLogiApp {
             ${o.phiVanChuyen ? `<br/><span style="font-size: 11px; color: var(--space-indigo-light);">(Ship: ${this.formatCurrency(o.phiVanChuyen)}${o.quangDuongKm ? ` • ~${o.quangDuongKm} km` : ''})</span>` : ''}
           </td>
           <td>${statusTag}</td>
-          <td>${overdueBadge} ${complainBadge}</td>
           <td>
-            <button type="button" class="btn btn-outline btn-sm" onclick="App.openOrderDetailById('${o.maDonHang}')">Xem</button>
-            ${shipBtn}
-            ${cancelBtn}
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+              ${overdueBadge}${complainBadge}
+            </div>
+          </td>
+          <td>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+              <button type="button" class="btn btn-outline btn-sm" style="white-space: nowrap;" onclick="App.openOrderDetailById('${o.maDonHang}')">Xem</button>
+              ${shipBtn}
+              ${cancelBtn}
+              ${complaintBtns}
+            </div>
           </td>
         </tr>
       `;
     }).join('');
+  }
+
+  async resolveComplaint(orderId, action) {
+    const label = action === 'reship'
+      ? `Xác nhận GIAO LẠI đơn hàng ${orderId} và gia hạn mốc xác nhận 3 ngày mới?`
+      : `Xác nhận HỦY ĐƠN & HOÀN TIỀN cho đơn ${orderId}?\n(Không ghi nhận doanh thu; sản phẩm còn hạn sử dụng sẽ được hoàn lại kho và tiếp tục theo dõi hạn dùng, chỉ không hoàn kho sản phẩm đã chạm ngưỡng tiêu hủy/hết hạn.)`;
+    if (!confirm(label)) return;
+    const note = prompt('Ghi chú xử lý khiếu nại của Admin (có thể để trống):', '') ?? '';
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/orders/resolve-complaint`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.token}`
+        },
+        body: JSON.stringify({ orderId, action, note })
+      });
+      const data = await res.json();
+      if (data.success) {
+        this.showToast(data.message);
+        this.loadAdminOrders();
+        this.loadAdminReviews();
+        this.loadAdminProducts();
+        this.loadAdminWarehouse();
+      } else {
+        this.showToast(data.message || 'Không thể xử lý khiếu nại.', true);
+      }
+    } catch (e) {
+      this.showToast('Lỗi kết nối khi xử lý khiếu nại.', true);
+    }
   }
 
   async adminCancelOrder(orderId) {
@@ -1910,28 +1974,100 @@ class MeoLogiApp {
   renderAdminAlerts(alerts) {
     const container = document.getElementById('adm-alerts-container');
     if (!container) return;
-    const expHtml = alerts.expiryAlerts.map(a => `
-      <div style="padding: 8px 12px; background: var(--jasmine-light); border-radius: 8px; margin-bottom: 6px; font-size: 13px;">
-        <strong>${a.maSP}</strong> - ${a.tenSP} (Còn ${a.conLaiNgay} ngày - Tồn: ${a.tonKho})
-      </div>
-    `).join('') || '<p class="empty-sub">Không có mặt hàng nào cận date.</p>';
 
-    const stockHtml = alerts.stockAlerts.map(s => `
-      <div style="padding: 8px 12px; background: var(--princeton-orange-light); border-radius: 8px; margin-bottom: 6px; font-size: 13px;">
-        <strong>${s.maSP}</strong> - ${s.tenSP} (Tồn kho thấp: <strong>${s.tonKho}</strong>)
+    const expiryAlerts = alerts.expiryAlerts || [];
+    const disposedAlerts = alerts.disposedAlerts || [];
+    const stockAlerts = alerts.stockAlerts || [];
+
+    const expHtml = expiryAlerts.map(a => {
+      const nhom = a.loaiSP === 'TUOI_SONG' ? 'Tươi sống' : 'Thực phẩm thường';
+      return `
+      <div style="padding: 10px 14px; background: #fef9c3; border: 1px solid #fde047; border-radius: 10px; margin-bottom: 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+        <div style="min-width: 0; flex: 1;">
+          <strong>${a.maSP}</strong> - ${a.tenSP}
+          <div style="font-size: 12px; color: #854d0e; margin-top: 2px;">
+            ${nhom} • Còn <strong>${a.conLaiNgay} ngày</strong> (Cảnh báo ≤ ${a.nguongCanhBao}d, Tiêu hủy ≤ ${a.nguongTieuHuy}d) • Tồn: <strong>${a.tonKho}</strong>
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" style="white-space: nowrap; flex-shrink: 0;" onclick="App.restockBatch('${a.maSP}', '${a.tenSP.replace(/'/g, "\\'")}')">+ Nhập lô mới</button>
+      </div>
+    `;
+    }).join('') || '<p class="empty-sub">Không có mặt hàng nào sắp hết hạn cần đặt thêm.</p>';
+
+    const disposedHtml = disposedAlerts.map(d => {
+      const nhom = d.loaiSP === 'TUOI_SONG' ? 'Tươi sống' : 'Thực phẩm thường';
+      const lyDo = d.conLaiNgay <= 0
+        ? `Đã quá hạn (${Math.abs(d.conLaiNgay)} ngày)`
+        : `Còn ${d.conLaiNgay} ngày ≤ ngưỡng tiêu hủy (${d.nguongTieuHuy} ngày)`;
+      const thongTinHuy = d.soLuongDaTieuHuy > 0
+        ? ` • Đã tiêu hủy tự động: <strong>${d.soLuongDaTieuHuy}</strong>`
+        : '';
+      return `
+      <div style="padding: 10px 14px; background: #fee2e2; border: 1px solid #fca5a5; border-radius: 10px; margin-bottom: 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+        <div style="min-width: 0; flex: 1;">
+          <strong style="color: #991b1b;">${d.maSP}</strong> - ${d.tenSP}
+          <div style="font-size: 12px; color: #991b1b; margin-top: 2px;">
+            ${nhom} • ${lyDo}${thongTinHuy} • Tồn: <strong>${d.tonKho}</strong> (Ngừng bán)
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" style="white-space: nowrap; flex-shrink: 0;" onclick="App.restockBatch('${d.maSP}', '${d.tenSP.replace(/'/g, "\\'")}')">Nhập lô mới</button>
+      </div>
+    `;
+    }).join('') || '<p class="empty-sub">Không có lô hàng nào bị tiêu hủy hoặc hết hạn.</p>';
+
+    const stockHtml = stockAlerts.map(s => `
+      <div style="padding: 8px 14px; background: var(--princeton-orange-light); border-radius: 8px; margin-bottom: 6px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+        <span style="min-width: 0; flex: 1;"><strong>${s.maSP}</strong> - ${s.tenSP} (Tồn kho thấp: <strong>${s.tonKho}</strong>)</span>
+        <button type="button" class="btn btn-outline btn-sm" style="white-space: nowrap; flex-shrink: 0;" onclick="App.restockBatch('${s.maSP}', '${s.tenSP.replace(/'/g, "\\'")}')">+ Nhập thêm</button>
       </div>
     `).join('') || '<p class="empty-sub">Không có sản phẩm nào thiếu hàng.</p>';
 
     container.innerHTML = `
       <div>
-        <h4 style="font-size: 14px; margin-bottom: 8px;">Hạn Dùng Cận Ngày (≤ 5 ngày)</h4>
+        <h4 style="font-size: 14px; margin-bottom: 8px; color: #92400e;">🟡 Cảnh Báo Sắp Hết Hạn — Đặt Nhập Thêm (Khô ≤ 15d • Tươi ≤ 3d)</h4>
         ${expHtml}
       </div>
       <div>
-        <h4 style="font-size: 14px; margin-bottom: 8px;">Tồn Kho Thấp (≤ 10 chiếc)</h4>
+        <h4 style="font-size: 14px; margin-bottom: 8px; color: #b91c1c;">🔴 Lô Hàng Đã Tự Động Tiêu Hủy / Hết Hạn (Khô ≤ 5d • Tươi ≤ 0d)</h4>
+        ${disposedHtml}
+      </div>
+      <div style="grid-column: 1 / -1; margin-top: 6px;">
+        <h4 style="font-size: 14px; margin-bottom: 8px;">📦 Tồn Kho Thấp (≤ 10 chiếc)</h4>
         ${stockHtml}
       </div>
     `;
+  }
+
+  async restockBatch(maSP, tenSP = '') {
+    const raw = prompt(`Nhập số lượng cho lô hàng mới của [${maSP}] ${tenSP}\n(Ngày sản xuất sẽ được cập nhật về hôm nay):`, '30');
+    if (raw === null) return;
+    const soLuong = parseInt(raw, 10);
+    if (isNaN(soLuong) || soLuong < 1 || soLuong > 10000) {
+      this.showToast('Số lượng nhập phải từ 1 đến 10000!', true);
+      return;
+    }
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/products/restock-batch`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.token}`
+        },
+        body: JSON.stringify({ maSP, soLuong })
+      });
+      const data = await res.json();
+      if (data.success) {
+        this.showToast(data.message);
+        this.loadAdminWarehouse();
+        this.loadAdminProducts();
+        this.loadAdminOrders();
+        this.loadProducts();
+      } else {
+        this.showToast(data.message || 'Không thể nhập lô hàng mới.', true);
+      }
+    } catch (e) {
+      this.showToast('Lỗi kết nối khi nhập lô hàng mới.', true);
+    }
   }
 
   renderAdminWarehouses(whs) {
@@ -2208,55 +2344,80 @@ class MeoLogiApp {
       return;
     }
 
-    const maxRev = Math.max(...days.map(d => Math.max(d.doanhThu, d.trendValue || 0)), 100000);
-    const chartHeight = 160;
-    const chartWidth = 620;
-    const barWidth = Math.min(38, Math.max(16, (chartWidth / days.length) - 14));
+    const shortMoney = (v) => {
+      const n = Number(v) || 0;
+      if (n >= 1000000) return (n / 1000000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',') + 'tr';
+      if (n >= 1000) return Math.round(n / 1000) + 'k';
+      return Math.round(n) + 'đ';
+    };
 
-    const trendPoints = [];
+    const forecastVal = Math.max(0, Math.round(Number(data.duBaoNgayKe) || 0));
+    const maxRev = Math.max(...days.map(d => Number(d.doanhThu) || 0), forecastVal, 100000);
+
+    const svgWidth = 680;
+    const baseY = 188;
+    const maxBarHeight = 140;
+    const padX = 28;
+    const totalSlots = days.length + 1;
+    const slotW = (svgWidth - padX * 2) / totalSlots;
+    const barWidth = Math.min(40, Math.max(16, slotW - 18));
+
     const bars = days.map((d, idx) => {
-      const h = (d.doanhThu / maxRev) * chartHeight;
-      const x = 35 + idx * (chartWidth / days.length);
-      const y = 180 - h;
-
-      // Diem tren duong xu huong hoi quy tuyen tinh
-      const tVal = (d.trendValue !== undefined) ? d.trendValue : d.doanhThu;
-      const tH = (tVal / maxRev) * chartHeight;
-      const tX = x + barWidth / 2;
-      const tY = Math.max(20, Math.min(180, 180 - tH));
-      trendPoints.push(`${tX},${tY}`);
+      const val = Number(d.doanhThu) || 0;
+      const h = val > 0 ? Math.max(4, (val / maxRev) * maxBarHeight) : 0;
+      const x = padX + idx * slotW + (slotW - barWidth) / 2;
+      const y = baseY - h;
+      const cx = x + barWidth / 2;
 
       return `
         <rect x="${x}" y="${y}" width="${barWidth}" height="${h}" rx="6" fill="var(--princeton-orange)">
-          <title>${d.ngay}: ${this.formatCurrency(d.doanhThu)} (${d.soDon} đơn)</title>
+          <title>${d.ngay}: ${this.formatCurrency(val)} (${d.soDon} đơn)</title>
         </rect>
-        <text x="${x + barWidth / 2}" y="198" font-size="10.5" font-weight="700" fill="var(--space-indigo)" text-anchor="middle">
+        <text x="${cx}" y="${y - 6}" font-size="10" font-weight="600" fill="var(--space-indigo)" text-anchor="middle">
+          ${shortMoney(val)}
+        </text>
+        <text x="${cx}" y="206" font-size="10.5" font-weight="700" fill="var(--space-indigo)" text-anchor="middle">
           ${d.ngay.slice(5)}
         </text>
       `;
     }).join('');
 
-    const trendLineSvg = (trendPoints.length > 1) ? `
-      <polyline points="${trendPoints.join(' ')}" fill="none" stroke="var(--space-indigo)" stroke-width="2.5" stroke-dasharray="5,4" />
-      ${trendPoints.map(p => {
-        const [cx, cy] = p.split(',');
-        return `<circle cx="${cx}" cy="${cy}" r="3.5" fill="var(--pearl-aqua)" stroke="var(--space-indigo)" stroke-width="2" />`;
-      }).join('')}
-    ` : '';
+    // Vach ngan va cot Du bao ngay ke tiep rieng biet o cuoi ben phai (khong de len cot thong ke)
+    const divX = padX + days.length * slotW;
+    const fH = forecastVal > 0 ? Math.max(4, (forecastVal / maxRev) * maxBarHeight) : 2;
+    const fX = divX + (slotW - barWidth) / 2;
+    const fY = baseY - fH;
+    const fCx = fX + barWidth / 2;
+
+    const forecastBarSvg = `
+      <line x1="${divX}" y1="28" x2="${divX}" y2="${baseY}" stroke="var(--space-indigo)" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="4,4" />
+      <rect x="${fX}" y="${fY}" width="${barWidth}" height="${fH}" rx="6" fill="var(--pearl-aqua)" fill-opacity="0.45" stroke="var(--space-indigo)" stroke-width="2" stroke-dasharray="5,3">
+        <title>Dự báo ngày kế tiếp (OLS): ${this.formatCurrency(forecastVal)}</title>
+      </rect>
+      <text x="${fCx}" y="${fY - 6}" font-size="10" font-weight="700" fill="var(--space-indigo)" text-anchor="middle">
+        ${shortMoney(forecastVal)}
+      </text>
+      <text x="${fCx}" y="206" font-size="10.5" font-weight="700" fill="var(--princeton-orange)" text-anchor="middle">
+        Dự báo
+      </text>
+    `;
 
     const badgeInfo = data.nhanXuHuong ? `
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; font-size:12.5px; color:var(--space-indigo); padding:6px 12px; background:var(--jasmine-light); border-radius:var(--radius-sm);">
         <div>📈 <strong>Xu hướng:</strong> <span style="color:var(--princeton-orange); font-weight:700;">${data.nhanXuHuong}</span> (${data.heSoGoc > 0 ? '+' : ''}${Math.round(data.heSoGoc || 0).toLocaleString('vi-VN')} đ/ngày)</div>
-        <div>🎯 <strong>Dự báo ngày kế:</strong> <strong>${this.formatCurrency(data.duBaoNgayKe || 0)}</strong></div>
+        <div style="display:flex; align-items:center; gap:14px;">
+          <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px;"><span style="width:10px; height:10px; border-radius:3px; background:var(--princeton-orange); display:inline-block;"></span>Thực tế</span>
+          <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px;"><span style="width:10px; height:10px; border-radius:3px; background:var(--pearl-aqua); border:1.5px dashed var(--space-indigo); display:inline-block;"></span>Dự báo ngày kế: <strong>${this.formatCurrency(forecastVal)}</strong></span>
+        </div>
       </div>
     ` : '';
 
     container.innerHTML = `
       ${badgeInfo}
-      <svg viewBox="0 0 ${chartWidth + 50} 215" class="chart-svg" style="width:100%; height:auto;">
-        <line x1="20" y1="180" x2="${chartWidth + 40}" y2="180" stroke="var(--jasmine)" stroke-width="2" />
+      <svg viewBox="0 0 ${svgWidth} 220" class="chart-svg" style="width:100%; height:auto;">
+        <line x1="18" y1="${baseY}" x2="${svgWidth - 18}" y2="${baseY}" stroke="var(--jasmine)" stroke-width="2" />
         ${bars}
-        ${trendLineSvg}
+        ${forecastBarSvg}
       </svg>
     `;
   }
@@ -2548,24 +2709,51 @@ class MeoLogiApp {
     const tbody = document.getElementById('adm-reviews-tbody');
     if (!tbody) return;
     if (reviews.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Chưa có đánh giá hoặc khiếu nại nào từ khách hàng.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Chưa có đánh giá hoặc khiếu nại nào từ khách hàng.</td></tr>`;
       return;
     }
-    tbody.innerHTML = reviews.map(r => `
+    tbody.innerHTML = reviews.map(r => {
+      const canResolve = r.laKhieuNai && r.trangThaiMa === 'DANG_GIAO';
+      const isClosedComplaint = r.laKhieuNai && r.trangThaiMa !== 'DANG_GIAO';
+      const typeBadgeClass = canResolve ? 'tag-cancelled' : (isClosedComplaint ? '' : 'tag-completed');
+      const typeBadgeStyle = isClosedComplaint
+        ? 'style="background: var(--floral-white-dark); color: var(--space-indigo-light); border: 1px solid var(--jasmine);"'
+        : '';
+      const typeBadgeText = canResolve
+        ? 'Khiếu nại đang mở'
+        : (isClosedComplaint ? 'Phản ánh (đơn đã đóng)' : 'Đánh giá hài lòng');
+
+      const actionHtml = canResolve
+        ? `<div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+             <button type="button" class="btn btn-primary btn-sm" onclick="App.resolveComplaint('${r.maDonHang}', 'reship')">Giao lại</button>
+             <button type="button" class="btn btn-danger btn-sm" onclick="App.resolveComplaint('${r.maDonHang}', 'refund_cancel')">Hủy & Hoàn tiền</button>
+           </div>`
+        : (r.noiDung && r.noiDung.includes('[Admin đã xử lý:')
+            ? `<span class="tag-status tag-completed">Đã xử lý</span>`
+            : (isClosedComplaint
+                ? `<span style="font-size: 12px; color: var(--space-indigo-light);">Đơn đã đóng</span>`
+                : `<span style="color: var(--space-indigo-light);">—</span>`));
+
+      return `
       <tr>
         <td><strong>${r.maDanhGia}</strong></td>
-        <td><a href="javascript:void(0)" onclick="App.openOrderDetailById('${r.maDonHang}')">${r.maDonHang}</a></td>
+        <td>
+          <a href="javascript:void(0)" onclick="App.openOrderDetailById('${r.maDonHang}')">${r.maDonHang}</a>
+          ${r.trangThai ? `<br/><span style="font-size: 11px; color: var(--space-indigo-light);">${r.trangThai}</span>` : ''}
+        </td>
         <td>${r.tenKhachHang}</td>
         <td><strong style="color: var(--princeton-orange);">${'⭐'.repeat(r.soSao)}</strong> (${r.soSao}/5)</td>
         <td>${r.noiDung || '<em>Không có nhận xét</em>'}</td>
         <td>
-          <span class="tag-status ${r.laKhieuNai ? 'tag-cancelled' : 'tag-completed'}">
-            ${r.laKhieuNai ? 'Khiếu nại sự cố' : 'Đánh giá hài lòng'}
+          <span class="tag-status ${typeBadgeClass}" ${typeBadgeStyle}>
+            ${typeBadgeText}
           </span>
         </td>
         <td>${r.thoiGian}</td>
+        <td>${actionHtml}</td>
       </tr>
-    `).join('');
+      `;
+    }).join('');
   }
 
   // ------------------------------------------------------------------------
@@ -2603,6 +2791,18 @@ class MeoLogiApp {
           `;
         }
 
+        let expiryStatusHtml = '';
+        if (sp.canTieuHuy || sp.daHetHan) {
+          expiryStatusHtml = `<p style="color: #b91c1c; font-weight: 700;">⚠️ Trạng thái hạn dùng: Đã chạm ngưỡng tiêu hủy (≤ ${sp.nguongTieuHuy} ngày) — Tạm ngừng bán</p>`;
+        } else if (sp.sapHetHan) {
+          expiryStatusHtml = `<p style="color: #b45309; font-weight: 700;">⏳ Trạng thái hạn dùng: Sắp hết hạn (cảnh báo ≤ ${sp.nguongCanhBao} ngày)</p>`;
+        }
+
+        const biKhoaMua = !!(sp.canTieuHuy || sp.daHetHan || sp.soLuongTonKho <= 0);
+        const btnLabel = (sp.canTieuHuy || sp.daHetHan)
+          ? 'Sản phẩm hết hạn / Ngừng bán'
+          : (sp.soLuongTonKho <= 0 ? 'Tạm hết hàng' : '+ Thêm Vào Giỏ Hàng');
+
         const theme = this.getProductTheme(sp);
         document.getElementById('detail-product-body').innerHTML = `
           <div style="background: ${theme.bg}; border: 1.5px solid ${theme.border}; border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 16px; margin-bottom: 16px;">
@@ -2625,10 +2825,11 @@ class MeoLogiApp {
             <p><strong>Mã nhà cung cấp:</strong> ${sp.maNCC}</p>
             <hr style="margin: 12px 0; border: none; border-top: 1px solid var(--jasmine-light);" />
             ${polyHtml}
+            ${expiryStatusHtml}
           </div>
           <div style="margin-top: 20px;">
-            <button type="button" class="btn btn-primary btn-block" onclick="App.addToCart('${sp.maSP}'); App.closeModal('modal-product-detail');">
-              + Thêm Vào Giỏ Hàng
+            <button type="button" class="btn btn-primary btn-block" ${biKhoaMua ? 'disabled' : ''} onclick="App.addToCart('${sp.maSP}'); App.closeModal('modal-product-detail');">
+              ${btnLabel}
             </button>
           </div>
         `;

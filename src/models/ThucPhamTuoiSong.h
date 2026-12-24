@@ -30,6 +30,10 @@ class ThucPhamTuoiSong : public ThucPham {
 
         bool canbaoquanlanh() const override;
         string xuatchuoifile() const override;
+
+        // Hang tuoi song han dung ngan (3-30 ngay): canh bao <= 3 ngay, het han (<= 0 ngay) tu dong tieu huy
+        int nguongCanhBaoNgay() const override { return 3; }
+        int nguongTieuHuyNgay() const override { return 0; }
 };
 
 #endif // THUCPHAMTUOISONG_H

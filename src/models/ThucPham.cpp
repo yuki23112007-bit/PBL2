@@ -45,6 +45,16 @@ double ThucPham::soNgayConLai(time_t thoiDiemHienTai) const {
     return difftime(ngayhethang(), thoiDiemHienTai) / 86400.0;
 }
 
+bool ThucPham::canTieuHuy(time_t thoiDiemHienTai) const {
+    return soNgayConLai(thoiDiemHienTai) <= static_cast<double>(nguongTieuHuyNgay());
+}
+
+bool ThucPham::sapHetHanCanDatThem(time_t thoiDiemHienTai) const {
+    double conLai = soNgayConLai(thoiDiemHienTai);
+    return conLai > static_cast<double>(nguongTieuHuyNgay()) &&
+           conLai <= static_cast<double>(nguongCanhBaoNgay());
+}
+
 string ThucPham::HanSuDung() const {
     return to_string(static_cast<long long>(NgaySX)) + "|" +
            to_string(HanDungSoNgay);

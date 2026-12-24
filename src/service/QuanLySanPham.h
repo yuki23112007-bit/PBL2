@@ -40,6 +40,11 @@ class QuanLySanPham {
         void kiemTraCanhBaoHetHang(int nguong = 10) const;
         vector<ThucPham*> kiemTraCanhBaoHetHan(int soNgay = 2) const;
 
+        // Da hinh canh bao & tu dong tieu huy theo tung loai thuc pham qua MinHeap
+        vector<pair<SanPham*, int>> tuDongTieuHuyHangHetHan(time_t thoiDiemHienTai = 0);
+        vector<ThucPham*> kiemTraCanhBaoSapHetHanDaHinh(time_t thoiDiemHienTai = 0) const;
+        bool nhapLoHangMoi(const string& maSP, int soLuongNhap);
+
         void hienThiToanBo() const;
 
         HashTable& getBangBam();

@@ -42,6 +42,28 @@ KhoHang* QuanLyKhoNCC::timKhoTheoMa(const string& maKho) const {
     return nullptr;
 }
 
+KhoHang* QuanLyKhoNCC::timKhoTheoSanPham(const string& maSP) const {
+    if (maSP.empty()) return nullptr;
+    for (size_t i = 0; i < danhSachKho.size(); i++) {
+        if (danhSachKho[i] && danhSachKho[i]->getMaSanPham() == maSP) {
+            return danhSachKho[i];
+        }
+    }
+    return nullptr;
+}
+
+bool QuanLyKhoNCC::kiemTraSucChuaKho(const string& maSP, int tonKhoMoi, string& thongBaoLoi) const {
+    KhoHang* kho = timKhoTheoSanPham(maSP);
+    if (kho == nullptr) return true;
+    if (tonKhoMoi > kho->getSucChuaToiDa()) {
+        thongBaoLoi = "Vượt quá sức chứa tối đa của " + kho->getMaKho() + " (" + kho->getViTri() +
+                      "): tối đa " + to_string(kho->getSucChuaToiDa()) +
+                      ", sau cập nhật sẽ là " + to_string(tonKhoMoi) + "!";
+        return false;
+    }
+    return true;
+}
+
 bool QuanLyKhoNCC::luuHoacCapNhatKho(const string& maKho, const string& viTri, int sucChua, const string& maSP) {
     KhoHang* k = timKhoTheoMa(maKho);
     if (k) {
